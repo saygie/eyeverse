@@ -17,7 +17,9 @@ try {
 } catch {
   // Storage can be blocked. The browser language is a fine default.
 }
-set({ lang: lang === 'tr' ? 'tr' : 'en' })
+const query = new URLSearchParams(location.search)
+if (query.get('lang') === 'tr') lang = 'tr'
+set({ snake: query.get('iris') === 'snake', lang: lang === 'tr' ? 'tr' : 'en' })
 
 // Read access for the browser tests. Nothing in the app depends on it.
 if (new URLSearchParams(location.search).has('inspect'))

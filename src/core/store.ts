@@ -8,6 +8,7 @@ import type { PlanetId } from '../universe/catalog.ts'
 export type MicState = 'off' | 'asking' | 'live' | MicError | 'lost'
 export type Chapter = 'eye' | 'iris' | 'passage' | 'universe' | 'core'
 interface State {
+  snake: boolean
   ready: boolean
   mic: MicState
   /** Microphones to choose from, known once access is granted. */
@@ -30,6 +31,7 @@ interface State {
   lost: boolean
 }
 export const useStore = create<State>(() => ({
+  snake: false,
   ready: false,
   mic: 'off',
   inputs: [],

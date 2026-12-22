@@ -38,7 +38,7 @@ export function filmGeometry() {
   return revolve(points, 144)
 }
 export function irisGeometry() {
-  const g = new RingGeometry(0.12, 1.055, 220, 90)
+  const g = new RingGeometry(0.012, 1.055, 220, 90)
   g.translate(0, 0, irisZ)
   return g
 }
@@ -140,3 +140,46 @@ export function lashMesh(density: number) {
   return g
 }
 export { limbusZ }
+
+/** Rows of overlapping scutes. The vertex shader drapes their bases on the live lid. */
+export function scuteMesh() {
+  const random = mulberry(814)
+  const points: number[] = [], pattern: number[] = [], indices: number[] = []
+  const lengthSteps = 16, sides = 16
+  for (const side of [1, -1]) {
+    for (let row = 0; row < 5; row++) {
+      for (let x = -2.3 + random() * 0.16; x < 2.1;) {
+        const pitch = (0.17 + 0.13 * random()) * (side > 0 ? 1 : 0.83)
+        const seed = random(), base = points.length / 3
+        const horn = side > 0 && row === 0 && x > -0.82 && x < 1.08
+        const height = (horn ? 0.19 : 0.096) * (0.72 + random() * 0.52)
+        const spread = (horn ? 0.25 : 0.079) * (0.66 + random() * 0.66)
+        const width = (0.088 + random() * 0.037) * (row === 0 ? 0.9 : 1)
+        const offset = 0.101 + row * 0.149 + 0.03 * (random() - 0.5)
+        for (let i = 0; i <= lengthSteps; i++) {
+          const t = i / lengthSteps
+          const taper = Math.pow(Math.sin(Math.PI*t), 0.55) * (1.4 - t)
+          for (let j = 0; j < sides; j++) {
+            const angle = j * 2 * Math.PI / sides
+            const across = Math.sin(angle), top = Math.cos(angle)
+            const keel = Math.exp(-Math.abs(across)*4) * Math.max(0, top)
+            const along = x + pitch * 1.61 * t
+            const distance = offset + spread * t*t + width * taper * across
+            const lift = height * (0.12 + 0.74*t + taper*(0.25*top + 0.38*keel))
+            points.push(along, distance * side, lift)
+            pattern.push(t, across, seed, side)
+            if (i === lengthSteps) continue
+            const a = base + i*sides + j, b = base + i*sides + (j+1)%sides
+            indices.push(a,b,a+sides,b,b+sides,a+sides)
+          }
+        }
+        x += pitch
+      }
+    }
+  }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3))
+  geometry.setAttribute('aPlate', new BufferAttribute(new Float32Array(pattern), 4))
+  geometry.setIndex(indices)
+  return geometry
+}

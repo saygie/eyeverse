@@ -62,7 +62,7 @@ void main() {
   vec3 root, dir;
   float grow, r;
   if (aZone < 0.5) {
-    r = mix(uPupil + 0.05, 1.02, k);
+    r = mix(aperture(a) + 0.05, 1.02, k);
     grow = smoothstep(0.02 + h * 0.42, 0.50 + h * 0.45, uCrystal);
     root = radial * r + vec3(0.0, 0.0, IRIS_Z - 0.06 * grow);
     // Near the pupil they lean with the traveller, further out they open up.
@@ -70,7 +70,7 @@ void main() {
     size *= mix(0.55, 1.25, k);
   } else {
     float d = 0.25 + pow(k, 1.6) * 13.0;
-    r = uPupil * 1.18 + 0.12 * pow(d, 0.8) + 0.018 * d * d;
+    r = throatRadius(a, d);
     grow = smoothstep(0.35 + 0.3 * k, 0.75 + 0.2 * k, uCrystal);
     root = radial * r * 1.05 + vec3(0.0, 0.0, IRIS_Z - d);
     // They grow along the wall and leave the middle open.
@@ -87,6 +87,7 @@ void main() {
   float wr = REST_PUPIL + (r - uPupil) * 0.9;
   vColor = texture2D(uIris, 0.5 + radial.xy * clamp(wr, 0.26, 0.9) * 0.476).rgb;
   vColor = mix(vColor, mix(vec3(0.03, 0.42, 0.44), vec3(0.32, 0.10, 0.55), step(0.62, h)), aZone < 0.5 ? 0.25 : 0.55);
+  if (aZone > 0.5) world.xy = rot(uSurge * (world.z*0.45 + sin(world.z + uTime*3.0))) * world.xy;
   vWorld = world;
   vEdge = aEdge;
   vSeed = h;
@@ -150,6 +151,9 @@ void main() {
   float d = length(out3);
   vec4 w = spaceWaves(d);
   centre += out3 / max(d, 1.0) * w.w * 1.6;
+  vec3 offset = centre - uCentre;
+  offset.xy = rot(uKnot * sin(a*3.0 + uDream.x) + uDream.z * (uDream.x-7.8) * h) * offset.xy;
+  centre = mix(centre, uCentre + offset * (1.0-uDream.w), uDream.y);
   vAt = vec2(position.x + position.y * 0.4, position.z + 0.5);
   vec3 q = position * vec3(0.42, 0.42, 1.0) * (0.35 + 2.5 * h * h * h);
   float s = uTime * (0.08 + 0.25 * fract(h * 7.0)) + h * 60.0;

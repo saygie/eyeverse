@@ -74,7 +74,7 @@ void main() {
   float r = rho * (1.117 - 0.097 * min(rho * rho, 1.2));
   float a = atan(q.y, q.x);
   float edge = texture2D(uDetail, vec2(a / TAU * 3.0, 0.21)).r - 0.5;
-  float rp = uPupil * (1.0 + edge * 0.05);
+  float rp = aperture(a) * (1.0 + edge * mix(0.05, 0.009, uSnake));
   if (r < rp) discard;
 
   vec4 wave = irisWaves(r);
@@ -158,6 +158,26 @@ void main() {
   color += uPunch * base * (0.12 + 0.35 * crystal);
   // A wave is seen by what it lights: fibres, gold and the colours below it.
   color += wave.rgb * (0.035 + data.g * 0.26 + gold * 0.48 + net * 0.34) + base * dot(wave.rgb, vec3(0.42));
+
+  if (uSnake > 0.5) {
+    // Broken ochre ribs with islands of nearly black pigment between them.
+    vec2 tissue = vec2(cos(a2), sin(a2)) * (0.6 + r * 0.4);
+    vec4 folds = noise3(vec3(tissue * 1.8, r * 0.48));
+    float vein = sin(a2 * 109.0 + 9.0 * folds.g + 4.0 * d1.b + 2.2 * sin(29.0 * r + a * 11.0));
+    float pigment = 0.49 * folds.r + 0.28 * d2.b + 0.23 * data.g + 0.065 * vein;
+    vec4 freckles = noise3(vec3(tissue * 6.0 + folds.rg * 0.28, r * 1.7));
+    float islands = folds.b * 0.62 + freckles.g * 0.38;
+    float scales = smoothstep(0.405, 0.535, pigment + 0.077 * (1.0 - r));
+    scales *= 1.0 - 0.95 * smoothstep(0.51, 0.64, islands) * smoothstep(0.18, 0.62, r);
+    float ridge = sat(0.44 + fibre * 0.65 + 0.19 * vein + 0.5 * (d3.b - 0.5));
+    vec3 amber = mix(vec3(0.15, 0.041, 0.002), vec3(1.12, 0.74, 0.014), ridge);
+    amber += vec3(0.31, 0.4, 0.048) * smoothstep(0.48, 0.85, ridge);
+    color = mix(vec3(0.012,0.005,0.001), amber, scales) * (lit + caustic);
+    color *= (1.0 - 0.68 * smoothstep(0.13, 0.73, q.y));
+    color *= 1.0 - 0.82 * smoothstep(0.66, 0.95, r);
+    color += vec3(1.0,0.54,0.07) * (glint * 0.38 + net * 0.23 + exp(-s * 34.0) * 0.46);
+    color += (color + vec3(0.2,0.09,0.0)) * (uLevel * 0.32 + uSnap * 0.45 + dot(wave.rgb, vec3(0.35)));
+  }
 
   // The iris comes apart into light on the way in.
   float grain = noise3(vec3(q.xy * 1.7, 0.31)).b * 0.62 + d2.b * 0.38;

@@ -170,3 +170,17 @@ kbd { font: inherit; font-size: 14px; color: var(--dim); }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation: none !important; transition-duration: 0.01s !important; }
 }
+
+.serpent { display: inline-flex; align-items: center; gap: 9px; }
+.serpent span { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(#ffed94, #bc7616 58%, #5e3011 72%); }
+.serpent span::before { content: ''; display: block; margin: 1px auto; width: 6px; height: 16px; background: #130900; clip-path: polygon(50% 0, 94% 40%, 94% 60%, 50% 100%, 6% 60%, 6% 40%); }
+.serpent[aria-pressed='true'] { background: #f1c451; color: #211100; font-weight: 650; }
+.serpent[aria-pressed='true'] span { box-shadow: 0 0 0 1px #693708; }
+@media (max-width: 500px) {
+  .corner { gap: 5px; right: 10px; }
+  .corner > .plain { padding: 0 10px; font-size: 14px; }
+  h1 { left: 12px; font-size: 19px; top: 22px; }
+}
+@media (max-width: 360px) {
+  .serpent span { display: none; }
+}

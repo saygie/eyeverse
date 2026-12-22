@@ -3,14 +3,16 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { CustomBlending, DoubleSide, Matrix3, OneFactor, OneMinusSrcAlphaFactor, Vector3, type Group, type Texture } from 'three'
 import anatomy from './anatomy.json' with { type: 'json' }
 import { settings, type Tier } from '../core/quality.ts'
+import { useStore } from '../core/store.ts'
 import { eyePose } from '../core/Director.tsx'
 import { useGeometry, useMaterial } from '../fx/useMaterial.ts'
-import { filmGeometry, irisGeometry, lashMesh, lidMesh, scleraGeometry } from './geometry.ts'
+import { filmGeometry, irisGeometry, lashMesh, lidMesh, scuteMesh, scleraGeometry } from './geometry.ts'
 import { irisFragment, irisVertex } from './iris.glsl.ts'
-import { ballVertex, filmFragment, lashFragment, lashVertex, lidFragment, lidVertex, scleraFragment } from './surface.glsl.ts'
+import { ballVertex, filmFragment, lashFragment, lashVertex, scuteFragment, scuteVertex, lidFragment, lidVertex, scleraFragment } from './surface.glsl.ts'
 
 const { image } = anatomy
 export function Eye({ tier, skin, sclera }: { tier: Tier; skin: Texture; sclera: Texture }) {
+  const snake = useStore((s) => s.snake)
   const quality = settings[tier]
   const ball = useRef<Group>(null)
   const face = useRef<Group>(null)
@@ -63,6 +65,8 @@ export function Eye({ tier, skin, sclera }: { tier: Tier; skin: Texture; sclera:
     uniforms: { uPixelSize: pixel },
   }))
 
+  const plates = useMaterial(() => ({ vertexShader: scuteVertex, fragmentShader: scuteFragment, side: DoubleSide }))
+  const plateShape = useGeometry(scuteMesh)
   const irisShape = useGeometry(irisGeometry)
   const whiteShape = useGeometry(scleraGeometry)
   const filmShape = useGeometry(filmGeometry)
@@ -92,7 +96,8 @@ export function Eye({ tier, skin, sclera }: { tier: Tier; skin: Texture; sclera:
       </group>
       <group ref={face}>
         <mesh geometry={lidShape} material={lid} frustumCulled={false} />
-        <mesh geometry={lashShape} material={lash} renderOrder={30} frustumCulled={false} />
+        <mesh visible={snake} geometry={plateShape} material={plates} frustumCulled={false} />
+        <mesh visible={!snake} geometry={lashShape} material={lash} renderOrder={30} frustumCulled={false} />
       </group>
     </>
   )

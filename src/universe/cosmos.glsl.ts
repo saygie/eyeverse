@@ -26,12 +26,39 @@ void main() {
   float mag = pow(fract(h * 101.0), 7.0);
   float bright = (0.35 + 5.0 * mag) * tw * (1.0 + voice * 2.6 + uLoud * 1.4 + uCharge * 0.7);
   vColor = vColor * bright + w.rgb * (0.7 + 3.0 * mag);
+  if (uSnake > 0.5) {
+    vColor = mix(vec3(0.45,0.045,0.016), vec3(0.44,0.29,0.17), t) * (0.1 + mag * 2.5) * tw;
+    p -= away / max(d, 1.0) * w.w * 3.0;
+  }
   // Nothing shines out of the hole, and behind it the lens draws the sky.
   vec3 ray = p - cameraPosition, sight = uHole - cameraPosition;
   float reach = length(ray), along = dot(sight, ray / reach);
   float miss = length(sight - ray / reach * along) / HOLE_R;
   float clear = along < 0.0 ? 1.0 : reach > along ? smoothstep(8.6, 10.0, miss) : smoothstep(2.4, 3.4, miss);
   vec4 mv = viewMatrix * vec4(p, 1.0);
+  if (uRealm.w > 0.0) {
+    mv.xy = rot(uRealm.x * uRealm.w) * mv.xy;
+    float count = 2.0 + uRealm.y;
+    float seed = fract(h * 137.0 + uRealm.x);
+    float az = floor(seed*count)*TAU/count + uRealm.x + uTime*uRealm.z*0.05;
+    float reachArm = fract(h*311.0);
+    az += reachArm * (1.0 + uRealm.y) + (t-0.5)*0.26;
+    vec3 cluster = vec3(vec2(cos(az),sin(az))*(18.0+reachArm*150.0), -220.0-70.0*t);
+    float grouped = uRealm.w * (1.0-step(0.09,fract(h*89.0)));
+    mv.xyz = mix(mv.xyz,cluster,grouped);
+    clear = mix(clear,0.85,grouped);
+  }
+  if (uDream.y > 0.0) {
+    float r = fract(h*431.0);
+    float angle = floor(h*(2.0+uRealm.y))*TAU/(2.0+uRealm.y) + uRealm.x + uDream.x*uRealm.z + r*(2.0+6.0*uKnot)
+                + (t-0.5)*(0.24+uDream.z*10.0);
+    vec3 arm = vec3(vec2(cos(angle), sin(angle))*(12.0+110.0*r), -145.0-140.0*t);
+    float drawn = uDream.y * (1.0-step(0.16,fract(h*73.0)));
+    mv.xyz = mix(mv.xyz, arm, drawn);
+    clear = mix(clear, 0.65, drawn);
+    mv.xy = rot(uDream.w*(3.0+r)) * mv.xy * (1.0-uDream.w);
+    vColor *= 1.0-uDream.w;
+  }
   float near = -mv.z;
   float px = uPixel * (0.055 + 0.50 * mag) * (1.0 + voice * 0.45 + sat(w.w) * 0.5) / max(near, 0.1);
   float floorPx = 1.15 + 2.6 * mag;
@@ -117,6 +144,16 @@ void main() {
     }
   }
   vec3 back = mix(vec3(0.0016, 0.0040, 0.0085), vec3(0.0050, 0.0026, 0.0110), smoothstep(-0.6, 0.6, rd.y));
+  if (uSnake > 0.5) {
+    // Fold the sky across a moving horizon. Empty space becomes a vein of red fog.
+    vec2 sky = rot(uRealm.x*uRealm.w)*rd.xy;
+    float vein = abs(sky.y + 0.12*sin(sky.x*(9.0+uRealm.y*uRealm.w*4.0) + uTime*0.09) + 0.08*sin(sky.x*19.0));
+    float arc = abs(length(sky) - 0.28 - 0.09*cos(atan(sky.y,sky.x)*(3.0+uRealm.y)+uRealm.x));
+    vein = mix(vein,min(vein,arc),uRealm.w*0.85);
+    vec3 smoke = vec3(0.11, 0.003, 0.013) * exp(-vein*7.0);
+    sum = vec3(0.32,0.011,0.028) * dot(sum,vec3(0.75,0.48,0.35)) + smoke * (0.18 + through);
+    back = vec3(0.003,0.0004,0.002);
+  }
   gl_FragColor = finite(vec4(sum + back * through, 1.0));
 }
 `
@@ -194,7 +231,7 @@ vec4 disc(vec3 p, vec3 v) {
   float r = length(p.xz), k = (r - INNER) / (OUTER - INNER);
   if (k < 0.0 || k > 1.0) return vec4(0.0);
   float a = atan(p.z, p.x);
-  float swirl = a + uTime * 0.045 + uFlow * 0.05 - 0.55 * log(r);
+  float swirl = a + (1.0 - 2.0*uSnake) * (uTime * 0.045 + uFlow * 0.05) - 0.55 * log(r);
   float ref = mix(0.245, 0.96, k);
   vec4 wave = irisWaves(ref);
   vec3 c = texture2D(uIris, 0.5 + vec2(cos(swirl), sin(swirl)) * (ref - wave.w) * 0.476).rgb;
@@ -241,6 +278,33 @@ void main() {
   if (fell < 0.5) c += sky(out3) * through;
   // The photon ring.
   c += vec3(1.0, 0.80, 0.52) * exp(-pow((closest - 1.5) * 7.0, 2.0)) * (1.0 - fell) * 0.55 * (1.0 + uLoud * 2.0);
+  if (uSnake > 0.5) {
+    // Project the eclipse into the plane perpendicular to the observer.
+    vec3 axis = normalize(uHole - cameraPosition);
+    vec3 right = normalize(cross(axis,vec3(0.0,1.0,0.0)));
+    vec2 gaze = vec2(dot(dir,right),dot(dir,cross(right,axis))) * length(uHole-cameraPosition) / uScale;
+    gaze = rot(uRealm.w*uRealm.x) * gaze;
+    float a = atan(gaze.y, gaze.x);
+    float r = length(gaze) / 2.68;
+    r *= 1.0 + uRealm.w * 0.13 * sin(a*(3.0+uRealm.y) + uTime*uRealm.z);
+    float veins = texture2D(uDetail,vec2(a/TAU*3.0,r*0.5-uTime*0.012)).r;
+    float slit = abs(gaze.x) * (2.0 + 4.0*uLevel) + gaze.y*gaze.y*0.19;
+    vec3 fire = vec3(0.88,0.13,0.009) * (0.09 + veins*veins*2.3) * smoothstep(0.99,1.04,slit);
+    fire += vec3(1.0,0.50,0.06)*exp(-abs(r-0.98)*41.0);
+    // Each sky has its own central silhouette: iris, eclipse, crown or spiral.
+    float shape = uRealm.y;
+    vec3 core = fire;
+    if (shape == 1.0) {
+      core = vec3(2.1,0.43,0.1) * exp(-abs(r-0.83)*24.0) * (0.7+veins);
+    } else if (shape == 2.0) {
+      float rays = pow(0.5 + 0.5*cos(a*12.0 + uTime*0.3), 5.0);
+      core = fire * (0.25 + 3.0*rays) + vec3(0.8,0.09,0.03)*exp(-abs(r-0.52)*38.0);
+    } else if (shape == 3.0) {
+      float spiral = pow(0.5 + 0.5*cos(3.0*a + 17.0*r - uTime*1.4), 4.0);
+      core = vec3(1.6,0.23,0.02)*spiral*(veins+0.38)*smoothstep(0.15,0.32,r);
+    }
+    c = mix(mix(fire,core,uRealm.w),c, smoothstep(0.98,1.05,r));
+  }
   float alpha = (1.0 - smoothstep(BOUND * 0.72, BOUND * 0.99, miss)) * smoothstep(0.0, 3.0, -b);
   gl_FragColor = finite(vec4(c * alpha * uCosmos, alpha));
 }
@@ -404,6 +468,24 @@ void main() {
   vec4 w = spaceWaves(length(vWorld - uWaveOrigin));
   lit += w.rgb * (0.02 + rim * 1.1 + c * 1.5);
   lit += uAir * uHover * rim * 0.7;
+  if (uSnake > 0.5) {
+    // Orbiting eyelids always face the viewer, even when the planet is dragged.
+    vec3 eyeN = mat3(viewMatrix) * smooth3;
+    vec2 at = rot(0.26*sin(float(KIND)*4.0)) * eyeN.xy;
+    float blink = pow(max(0.0,cos(uTime*0.73 + float(KIND)*1.8)), 92.0);
+    float lid = (1.0 - at.x*at.x*1.32) * (0.41 - 0.38*blink) * (1.0 - 0.86*sat(uLevel)) - abs(at.y);
+    vec2 offset = at - vec2(0.1*sin(uTime*0.42 + float(KIND)),0.0);
+    float rad = length(offset);
+    float angle = atan(offset.y,offset.x);
+    float strand = 0.5+0.5*sin(angle*77.0+8.0*noise3(p*2.0).g);
+    float opening = abs(offset.x)*15.0 + offset.y*offset.y*8.5;
+    vec3 red = mix(vec3(0.7,0.055,0.015),vec3(1.1,0.52,0.045),float(KIND)/4.0);
+    vec3 pupil = red*(0.25+strand*0.52)*smoothstep(0.94,1.04,opening)*(1.0-smoothstep(0.29,0.41,rad));
+    pupil += vec3(0.74)*exp(-length(offset-vec2(-0.10,0.15))*46.0);
+    vec3 shell = (lit+glow)*0.19 + vec3(0.35,0.037,0.012)*(rim+0.38*exp(-abs(lid)*35.0));
+    lit = mix(shell,pupil,smoothstep(0.0,0.025,lid));
+    glow = vec3(0.0);
+  }
   gl_FragColor = finite(vec4((lit + glow) * smoothstep(0.0, 0.6, uCosmos), 1.0));
 }
 `

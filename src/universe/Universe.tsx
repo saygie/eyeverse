@@ -7,6 +7,8 @@ import {
   WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer,
 } from 'three'
 import { blackHole } from '../core/journey.ts'
+import { dream } from './dream.ts'
+import { Filaments } from './Filaments.tsx'
 import { pose } from '../core/Director.tsx'
 import { Spring, smoothstep } from '../core/math.ts'
 import { settings, type Tier } from '../core/quality.ts'
@@ -157,7 +159,11 @@ function Structures({ tier }: { tier: Tier }) {
   const rings = useRef<(Mesh | null)[]>([])
   useFrame((_, dt) => {
     const speed = Math.min(dt, 0.05) * (1 + session.reactor.level * 2)
-    rings.current.forEach((ring, i) => ring?.rotateOnAxis(axes[i], speed * (0.022 - i * 0.005)))
+    rings.current.forEach((ring, i) => {
+      if (!ring) return
+      ring.rotateOnAxis(axes[i], speed * (0.022 - i * 0.005 + dream.weave * (i === 1 ? -0.66 : 0.53)))
+      ring.scale.setScalar(hoops[i].radius * (1 - dream.knot * 0.53 - dream.collapse * 0.98))
+    })
   })
   return (
     <>
@@ -196,7 +202,7 @@ function VoiceRing({ radius }: { radius: number }) {
     seen.current = trace.written
     geometry.attributes.aTrace.needsUpdate = true
   })
-  return <points geometry={geometry} material={material} renderOrder={5} rotation={[0.42, 0, 0.3]} frustumCulled={false} />
+  return <points geometry={geometry} material={material} scale={1 / radius} renderOrder={5} rotation={[0.42, 0, 0.3]} frustumCulled={false} />
 }
 
 const history = {
@@ -207,7 +213,11 @@ const turning = new Matrix4()
 const ringAxis = ({ ring }: Planet) => new Vector3(0, 0, 1).applyEuler(new Euler(...(ring?.tilt ?? [0, 0, 0])))
 
 function World({ planet, detail }: { planet: Planet; detail: number }) {
+  const orbit = useRef<Group>(null)
   const body = useRef<Group>(null)
+  const centre = shared.uAnchors.value[planet.kind]
+  const source = useMemo(() => new Vector3(...planet.position), [planet])
+  const radius = useMemo(() => ({ value: planet.radius }), [planet])
   const hover = useMemo(() => ({ value: 0 }), [])
   const air = useMemo(() => ({ value: new Vector3(...planet.air) }), [planet])
   const turned = useMemo(() => ({ value: new Matrix3() }), [])
@@ -215,7 +225,7 @@ function World({ planet, detail }: { planet: Planet; detail: number }) {
     vertexShader: planetVertex, fragmentShader: planetFragment, defines: { KIND: planet.kind },
     uniforms: {
       uHole: holeAt, uAir: air, uHover: hover, uHistory: history.map, uHead: history.head, uBody: turned,
-      uCentreP: { value: new Vector3(...planet.position) }, uSize: { value: planet.radius }, uRingAxis: { value: ringAxis(planet) },
+      uCentreP: { value: centre }, uSize: radius, uRingAxis: { value: ringAxis(planet) },
     },
   }))
   const halo = useMaterial(() => ({
@@ -225,11 +235,61 @@ function World({ planet, detail }: { planet: Planet; detail: number }) {
   const shell = useGeometry(() => new SphereGeometry(1.17, 48, 32))
   const target = useGeometry(() => new SphereGeometry(1.35, 12, 8))
   const down = useRef({ x: 0, y: 0 })
-  const active = () => pose.cosmos > 0.9 && session.progress > 0.68
+  const active = () => pose.cosmos > 0.9 && session.progress > 0.68 && dream.darkness < 0.8
 
-  useFrame((_, dt) => {
+  useFrame(({ camera }, dt) => {
+    const { time, weave, knot, scatter, collapse } = dream
+    centre.copy(source)
+    radius.value = planet.radius
+    if (dream.depth > 0) {
+      const { phase, path, spin, turns, stride, end } = dream.realm
+      const slot = (planet.kind * stride) % 5
+      // Use the same clock on either side of the 16-second boundary.
+      const clock = time > 13.7 ? time - 16 : time
+      const a = slot * Math.PI * 0.4 + phase + clock * spin + scatter * (time - 7.8) * spin * 2
+      const aspect = Math.min(1, (camera as PerspectiveCamera).aspect)
+      // A broken spiral, serpentine wave, tilted orbit or two counter-rotating flocks.
+      const spread = 22 + slot * 10
+      const orbitX = path === 0 ? spread * Math.cos(a)
+        : path === 1 ? 29 * (slot - 2) + 6 * Math.cos(a)
+        : path === 2 ? 51 * Math.cos(a)
+        : (slot % 2 ? -35 : 35) + 17 * Math.cos(a)
+      const orbitY = path === 0 ? spread * 0.66 * Math.sin(a)
+        : path === 1 ? 27 * Math.sin(a * 2)
+        : path === 2 ? 29 * Math.sin(a) + 21 * Math.cos(a)
+        : 31 * Math.sin(a) * (slot % 2 ? -1 : 1)
+      let x = orbitX, y = orbitY
+      if (path === 0) {
+        x = 16 * Math.cos(a) + 30 * Math.sin(2*a)
+        y -= 19 * Math.cos(2*a)
+      } else if (path === 1) {
+        x = 49 * Math.sin(a)
+        y = 25 * Math.sin(2*a + phase*0.3)
+      } else if (path === 2) {
+        const petal = 28 + 19 * Math.cos(turns*a + clock)
+        x = petal * Math.cos(a)
+        y = petal * Math.sin(a)
+      } else {
+        x = 22 * Math.sin(3*a) + 14 * Math.cos(a)
+        y = 39 * Math.cos(a)
+      }
+      x = orbitX + knot * (x - orbitX)
+      y = orbitY + knot * (y - orbitY)
+      const size = aspect * (1 - 0.93 * collapse)
+      const layout = dream.generation ? dream.depth : weave
+      const burst = end === 1 ? scatter * (slot - 2) * 36 : 0
+      const fold = end === 2 ? 1 - scatter : 1
+      centre.set((x + burst) * size, y * size * fold, -116 + 22 * Math.sin(turns*a + phase) * (1-collapse))
+        .applyMatrix4(camera.matrixWorld).lerp(source, 1 - layout)
+      const scale = (6.5 + 2.5 * Math.sin(phase + slot)) * size
+      radius.value = (planet.radius + (scale - planet.radius) * layout) * (1 - 0.97 * scatter)
+    }
+    if (orbit.current) {
+      orbit.current.position.copy(centre)
+      orbit.current.scale.setScalar(radius.value)
+    }
     if (body.current) {
-      body.current.rotation.y += Math.min(dt, 0.05) * planet.spin
+      body.current.rotation.y += Math.min(dt, 0.05) * planet.spin * (1 - 2 * shared.uSnake.value)
       turned.value.setFromMatrix4(turning.makeRotationFromEuler(body.current.rotation))
     }
     const on = get().hover === planet.id && get().planet !== planet.id
@@ -244,7 +304,8 @@ function World({ planet, detail }: { planet: Planet; detail: number }) {
     if (get().hover === planet.id) set({ hover: null })
   }
   return (
-    <group position={planet.position} scale={planet.radius}>
+    <group ref={orbit} position={planet.position} scale={planet.radius}>
+      {planet.id === 'echo' && <VoiceRing radius={planet.radius} />}
       <group ref={body} rotation={[0.2, 0, 0.12]}>
         <mesh geometry={ball} material={surface} />
       </group>
@@ -312,9 +373,7 @@ export function Universe({ tier }: { tier: Tier }) {
       {planets.map((p) => (
         <World key={p.id} planet={p} detail={tier === 'low' ? 48 : 96} />
       ))}
-      <group position={planets[4].position}>
-        <VoiceRing radius={planets[4].radius} />
-      </group>
+      <Filaments count={quality.motes * 2} />
     </group>
   )
 }

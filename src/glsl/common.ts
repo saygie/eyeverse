@@ -18,10 +18,25 @@ export const common = /* glsl */ `
 uniform float uTime, uLevel, uLoud, uBright, uSnap, uPunch, uFlow, uCharge;
 uniform vec3 uBands;
 uniform vec4 uWaves[WAVES]; // age, strength, kind, life
-uniform float uPupil, uLens, uCrystal, uDissolve, uTunnel, uCosmos;
+uniform vec4 uRealm; // phase, path, signed speed, depth
+uniform vec4 uDream; // clock, weave, scatter, collapse
+uniform float uKnot, uSurge;
+uniform float uSnake, uPupil, uLens, uCrystal, uDissolve, uTunnel, uCosmos;
 uniform vec3 uGoldLight;
 
 float sat(float v) { return clamp(v, 0.0, 1.0); }
+// Intersection of a radial ray with the pointed aperture |x|/w + (y/h)^2 = 1.
+float aperture(float angle) {
+  if (uSnake < 0.5) return uPupil;
+  float width = clamp(0.078 + (uPupil - REST_PUPIL) * 0.82, 0.035, 0.5);
+  float height = 0.74 + 0.26 * (uPupil - REST_PUPIL);
+  float x = abs(cos(angle)) / width, y = sin(angle) / height;
+  return 2.0 / (x + sqrt(x*x + 4.0*y*y));
+}
+float throatRadius(float angle, float depth) {
+  float mouth = mix(aperture(angle), uPupil, smoothstep(0.0, 1.6, depth));
+  return mouth * 1.18 + 0.12 * pow(depth, 0.8) + 0.018 * depth * depth;
+}
 float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 float hash21(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec2 hash22(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
@@ -43,6 +58,10 @@ vec2 lidEdges(float x) {
   float open = smoothstep(0.0, 0.55, m.x - m.y);
   float low = m.y + (uLidLow + 0.055 * uBlink) * open;
   float up = m.x + uLidUp * open;
+  // The viper brow slopes down toward the inner corner.
+  float brow = uSnake * smoothstep(0.0, 1.35, m.x - m.y);
+  up -= brow * (0.242 - 0.245*clamp(x,-1.25,1.25));
+  low += brow * 0.088;
   // Past the lower margin and its film of tears, or a strip of the eye stays visible.
   up = mix(up, low - 0.060 * open, uBlink);
   return vec2(up, low);
@@ -58,7 +77,7 @@ float lidShade(vec3 world) {
   float up = smoothstep(-0.01, 0.40, e.x - q.y);
   float down = smoothstep(-0.03, 0.17, q.y - e.y);
   float comb = sin(q.x * 61.0 + sin(q.x * 23.0) * 2.0) * 0.5 + 0.5;
-  up *= 1.0 - 0.10 * comb * (1.0 - smoothstep(0.1, 0.5, e.x - q.y));
+  up *= 1.0 - 0.10 * (1.0-uSnake) * comb * (1.0 - smoothstep(0.1, 0.5, e.x - q.y));
   // Close to the edge of the lid hardly any light gets in: here it touches the eye.
   float touch = mix(0.22, 1.0, smoothstep(0.02, 0.17, e.x - q.y));
   return mix(0.10, 1.0, up) * touch * mix(0.42, 1.0, down);

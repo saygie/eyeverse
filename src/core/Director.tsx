@@ -3,13 +3,14 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import { frame, portrait } from './framing.ts'
 import { sampleJourney, stops, type Pose } from './journey.ts'
-import { Blinker, Gaze, maxPitch } from './life.ts'
+import { Blinker, Gaze, Hunt, Membrane, maxPitch } from './life.ts'
 import { Spring, lerp, smoothstep } from './math.ts'
 import { restPupil } from './reactor.ts'
 import { session } from './session.ts'
 import { get, set, type Chapter } from './store.ts'
 import { publish, shared } from './uniforms.ts'
-import { focusCamera } from '../universe/focus.ts'
+import { dream } from '../universe/dream.ts'
+import { focusCamera, focusState } from '../universe/focus.ts'
 
 /** Written here once per frame, read by the eye. */
 export const eyePose = { yaw: 0, pitch: 0, visible: true, faceVisible: true, fov: 24 }
@@ -33,6 +34,9 @@ export function Director() {
   const life = useMemo(
     () => ({
       gaze: new Gaze(),
+      hunt: new Hunt(),
+      membrane: new Membrane(),
+      outerLid: new Blinker(37, true),
       px: new Spring(),
       py: new Spring(),
       shot: { x: 0, y: 0, fov: 24 },
@@ -64,12 +68,20 @@ export function Director() {
     }
     reactor.step(dt)
     publish(reactor, time)
+    const snake = get().snake
+    shared.uSnake.value = snake ? 1 : 0
 
     // Scroll.
     const warming = life.station < stations.length
     const p = warming ? stations[life.station++] : session.progress
     if (warming && life.station === stations.length) set({ ready: true })
     sampleJourney(p, pose)
+    dream.step(dt, p, snake && !warming && !session.calm, focusState.amount)
+    shared.uSurge.value = dream.surge
+    shared.uDream.value.set(dream.time, dream.weave, dream.scatter, dream.collapse)
+    const { phase, path, spin } = dream.realm
+    shared.uRealm.value.set(phase, path, spin, dream.depth)
+    shared.uKnot.value = dream.knot
     const chapter = chapterAt(p)
     if (!warming && get().chapter !== chapter) set({ chapter })
     const shot = frame(size.width / size.height, life.shot)
@@ -80,12 +92,13 @@ export function Director() {
     const pupilY = -shot.y / halfV
     const px = pointer.inside ? pointer.x : 0
     const py = pointer.inside ? pointer.y : 0
-    const look = life.gaze.step(
+    const base = life.gaze.step(
       dt,
       pointer.inside ? (pointer.x - pupilX) * 1.05 : 0,
       pointer.inside ? (pointer.y - pupilY) * 1.05 : 0,
       pose.gaze,
     )
+    const look = life.hunt.step(dt, base, snake && !warming && !session.calm, pose.gaze)
     const headX = life.px.step(px, 3.4, dt)
     const headY = life.py.step(py, 3.4, dt)
     eyePose.yaw = look.yaw
@@ -94,12 +107,14 @@ export function Director() {
     shared.uGaze.value.setFromMatrix4(life.turn.makeRotationFromEuler(life.euler))
 
     // Lids.
-    if (reactor.flinch) blinker.now()
-    const blink = blinker.step(dt, !warming && p < 0.2)
+    if (!snake && reactor.flinch) blinker.now()
+    const blink = (snake ? life.outerLid : blinker).step(dt, !warming && p < 0.2)
     const calm = pose.gaze
-    shared.uBlink.value = blink * smoothstep(0, 0.4, calm)
+    const closure = blink * smoothstep(0, 0.4, calm)
+    shared.uMembrane.value = life.membrane.step(dt, snake && !warming && p < 0.2) * smoothstep(0, 0.4, calm)
+    shared.uBlink.value = closure
     const gazeUp = -look.pitch / maxPitch
-    shared.uLidUp.value = gazeUp * 0.028 + reactor.loud * 0.022 * calm
+    shared.uLidUp.value = gazeUp * 0.028 - life.hunt.weight * 0.052 + reactor.loud * 0.022 * calm
     shared.uLidLow.value = gazeUp * 0.018 - reactor.loud * 0.012 * calm
 
     // Journey.
@@ -109,7 +124,7 @@ export function Director() {
     shared.uTunnel.value = pose.tunnel
     shared.uCosmos.value = pose.cosmos
     const voice = reactor.pupil - restPupil
-    shared.uPupil.value = Math.min(0.62, restPupil + voice * (1 - pose.open * 0.5) + pose.open * 0.24)
+    shared.uPupil.value = Math.min(0.62, restPupil - life.hunt.weight * 0.019 + voice * (1 - pose.open * 0.5) + pose.open * 0.24)
 
     // Camera.
     const near = 1 - pose.widen
@@ -125,8 +140,13 @@ export function Director() {
       shot.y * near + pose.ty + headY * (near * 0.012 + deep * 18),
       pose.widen > 0 ? lerp(1.9, pose.tz, smoothstep(0, 0.2, pose.widen)) : 1.9,
     )
+    const rush = dream.surge
+    life.target.x += rush * 2.8 * Math.sin(time * 1.85 + p * 32)
+    life.target.y += rush * 1.7 * Math.cos(time * 2.4 + p * 27)
     camera.position.copy(life.eye)
-    life.up.set(Math.sin(pose.roll), Math.cos(pose.roll), 0)
+    const roll = get().snake && !session.calm ? -pose.roll : pose.roll
+    const bank = roll + rush * (0.28 * Math.sin(time * 2.1 + p * 22) - 0.65)
+    life.up.set(Math.sin(bank), Math.cos(bank), 0)
     camera.up.copy(life.up)
     camera.lookAt(life.target)
     // Hand-held breath, plus a short jolt after a clap.
@@ -139,6 +159,7 @@ export function Director() {
     }
     const punch = session.calm ? 0 : reactor.punch * lerp(0.35, 1.4, deep)
     camera.fov = lerp(shot.fov, pose.fov * (size.width < size.height ? 1.15 : 1), pose.widen) - punch
+    camera.fov += rush * (6 + 3 * Math.sin(time * 3.8))
     camera.near = pose.near
     camera.far = 1800
     focusCamera(camera, dt, deep)

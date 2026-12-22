@@ -5,7 +5,7 @@ import { text } from './text.ts'
 
 const modes: readonly QualityMode[] = ['auto', 'low', 'medium', 'high', 'ultra']
 export function Settings() {
-  const { panel, lang, quality, tier, mic, tuning, inputs, input } = useStore()
+  const { panel, lang, snake, quality, tier, mic, tuning, inputs, input } = useStore()
   const t = text[lang]
   const open = panel === 'settings'
   const busy = tuning.phase === 'silence' || tuning.phase === 'speech'
@@ -13,6 +13,18 @@ export function Settings() {
   const other = lang === 'tr' ? 'en' : 'tr'
   return (
     <div className="corner">
+      <button className="plain serpent" aria-pressed={snake}
+        aria-label={lang === 'tr' ? 'Yılan gözü' : 'Viper eye'}
+        onClick={() => {
+          const url = new URL(location.href)
+          if (snake) url.searchParams.delete('iris')
+          else url.searchParams.set('iris', 'snake')
+          history.replaceState(history.state, '', url)
+          set({ snake: !snake, panel: null, planet: null, hover: null })
+        }}>
+        <span aria-hidden="true" />
+        {lang === 'tr' ? 'Yılan gözü' : 'Viper eye'}
+      </button>
       <button className="plain" lang={other} aria-label={t.language} onClick={() => set({ lang: other })}>
         {other.toUpperCase()}
       </button>

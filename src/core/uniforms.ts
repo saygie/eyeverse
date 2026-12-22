@@ -7,6 +7,12 @@ const blank = new Texture()
  * each value once per frame, so no material can lag behind another.
  */
 export const shared = {
+  uRealm: { value: new Vector4() },
+  uDream: { value: new Vector4() },
+  uAnchors: { value: Array.from({ length: 5 }, () => new Vector3()) },
+  uKnot: { value: 0 },
+  uSurge: { value: 0 },
+  uSnake: { value: 0 },
   uTime: { value: 0 },
   uLevel: { value: 0 },
   uLoud: { value: 0 },
@@ -25,6 +31,7 @@ export const shared = {
   uTunnel: { value: 0 },
   uCosmos: { value: 0 },
   uGoldLight: { value: new Color(1.0, 0.62, 0.22) },
+  uMembrane: { value: 0 },
   uBlink: { value: 0 },
   uLidUp: { value: 0 },
   uLidLow: { value: 0 },

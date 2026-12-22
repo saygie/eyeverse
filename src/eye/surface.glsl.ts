@@ -1,3 +1,4 @@
+import { scales } from './scales.glsl.ts'
 import { common, irisWaves, lids, studio, volume } from '../glsl/common.ts'
 
 export const ballVertex = /* glsl */ `
@@ -40,6 +41,10 @@ void main() {
   c = pow(c, vec3(1.08)) * lit * 0.92;
   float corner = smoothstep(1.28, 1.62, length(toPlane(vWorld)));
   c *= mix(vec3(1.0), vec3(0.42, 0.17, 0.12), corner);
+  if (uSnake > 0.5) {
+    float cloud = noise3(vLocal*1.5).g;
+    c = vec3(0.012,0.009,0.004) * shade * (0.5+cloud);
+  }
   // Subconjunctival glow from whatever happens inside the eye.
   float near = exp(-(phi - 0.52) * 5.5);
   c += uGoldLight * near * (uSnap * 0.34 + uLoud * 0.10 + uPunch * 0.22) * shade;
@@ -53,6 +58,7 @@ void main() {
 
 /** The tear film: one continuous wet surface over cornea and sclera. */
 export const filmFragment = /* glsl */ `
+uniform float uMembrane;
 ${common}
 ${lids}
 ${irisWaves}
@@ -87,9 +93,40 @@ void main() {
   c += vec3(1.0, 0.95, 0.88) * key * white * 0.9 * open;
   c += vec3(0.75, 0.86, 1.0) * pool * open * 0.045;
   c += uGoldLight * uSnap * 0.05 * open;
+  if (uSnake > 0.5) {
+    // Replace the rectangular studio reflection with a broken patch of sky.
+    vec3 sky = reflect(-v,n);
+    float cloud = noise3(sky*1.7).r;
+    vec2 at = (sky.xy-vec2(-0.42,0.45))*vec2(4.9,10.8);
+    float glint = 1.0-smoothstep(0.49,0.83,length(at)+0.98*(cloud-0.5));
+    c = (vec3(0.83,0.90,1.0)*glint*(0.18+cloud)) * open;
+    c += vec3(0.38,0.31,0.16)*pool*open*0.085;
+    c += vec3(0.025,0.032,0.038)*fres*open;
+  }
   float near = smoothstep(0.02, 0.5, length(cameraPosition - vWorld));
   float fade = near * smoothstep(0.0, 0.35, uLens);
-  gl_FragColor = finite(vec4(c * fade, sat(fres * 0.8) * open * fade));
+  float alpha = sat(fres * 0.8) * open;
+  // The translucent film sweeps from the inner corner across the curved cornea.
+  if (uMembrane > 0.0) {
+    // Fan out from the inner canthus. The thicker leading fold bows over the iris.
+    float reach = max(0.05, 4.0*uMembrane);
+    float depth = reach - 1.84 - q.x + q.y*0.39 - q.y*q.y*0.56;
+    float cover = smoothstep(-0.008,0.012,depth);
+    float fan = (q.y+0.17)/(2.38+q.x);
+    vec3 silk = noise3(vec3(depth*0.31,fan*3.6,0.23)).rgb;
+    float arc = fan + 0.018*silk.r + 0.006*sin(depth*8.0+fan*14.0);
+    float strands = pow(sat(0.5+0.5*sin(arc*289.0+silk.b*6.0)),7.0);
+    float veins = exp(-abs(sin(arc*42.0+silk.g*2.6))*18.0)*smoothstep(0.08,0.62,depth);
+    float fold = exp(-abs(depth-0.035)*16.0);
+    float density = sat(0.69+0.21*silk.g+0.035*strands+0.15*fold+0.1*veins)*cover;
+    vec3 film = mix(vec3(0.001,0.003,0.005),vec3(0.023,0.043,0.035),silk.r);
+    film *= (1.0-0.78*veins)*(0.72+0.35*strands);
+    film += vec3(0.026,0.038,0.021)*fold;
+    float lip = exp(-abs(depth)*93.0)*(0.3+0.85*silk.b);
+    c = c*(1.0-density*0.91) + film*density + vec3(0.105,0.145,0.09)*lip;
+    alpha = mix(alpha,1.0,density);
+  }
+  gl_FragColor = finite(vec4(c * fade, alpha * fade));
 }
 `
 
@@ -169,6 +206,7 @@ export const lidFragment = /* glsl */ `
 ${common}
 ${lids}
 ${volume}
+${scales}
 uniform sampler2D uSkin, uLidSkin, uLidTone, uCorner;
 uniform mat3 uGaze;
 varying vec2 vPlane;
@@ -281,6 +319,16 @@ void main() {
 
   vec2 rest = texture2D(uMargins, vec2((x + 3.0) / 6.0, 0.5)).rg, now = lidEdges(x);
   float opening = smoothstep(0.0, 0.12, rest.x - rest.y);
+  if (uSnake > 0.5) {
+    float up = step(0.0,vSide);
+    float margin = mix(now.y-y,y-now.x,up);
+    float shift = mix(now.y-rest.y,now.x-rest.x,up);
+    vec2 anchored = vec2(x,y-shift*pow(1.0-sat(vV)*sat(vV),3.0));
+    vec3 skin = viperScales(anchored, mix(0.2,margin,opening),ng,v);
+    skin *= 1.0 + uPunch*0.26 + uSnap*0.42;
+    gl_FragColor = finite(vec4(skin,1.0));
+    return;
+  }
   vec3 color;
   if (vSide < 0.0) {
     // The lower lid only moves by a hair, so it stays the photograph.
@@ -435,5 +483,56 @@ void main() {
   c += uGoldLight * (uSnap * 0.30 + uPunch * 0.16) * smoothstep(0.9, 0.0, vT) * 0.35;
   alpha *= smoothstep(0.10, 0.9, length(cameraPosition - vWorld));
   gl_FragColor = finite(vec4(c, alpha));
+}
+`
+
+export const scuteVertex = /* glsl */ `
+${common}
+${lids}
+${lidGeometry}
+attribute vec4 aPlate;
+varying vec3 vPlate, vWorld, vStone;
+void main() {
+  vec2 edge = lidEdges(position.x);
+  float y = aPlate.w > 0.0 ? edge.x : edge.y;
+  vec2 q = vec2(position.x, y + position.y);
+  float base = 0.062 + 0.118*smoothstep(0.0,0.25,abs(position.y));
+  vec3 world = onLid(q,base,1.22+0.18*smoothstep(0.1,0.65,abs(position.y)));
+  world += normalize(world - uRest) * -position.z;
+  vStone = position;
+  vPlate = aPlate.xyz;
+  vWorld = world;
+  gl_Position = projectionMatrix * viewMatrix * vec4(world,1.0);
+}
+`
+
+export const scuteFragment = /* glsl */ `
+${common}
+${volume}
+varying vec3 vPlate, vWorld, vStone;
+void main() {
+  float t = vPlate.x, across = vPlate.y, seed = vPlate.z;
+  vec3 v = normalize(cameraPosition-vWorld);
+  vec3 n = normalize(cross(dFdx(vWorld),dFdy(vWorld)));
+  vec3 key = normalize(vec3(-0.36,0.77,0.63));
+  vec3 grain = noise3(vStone*vec3(3.9,6.1,5.3)+seed*11.0).rgb;
+  vec3 pores = noise3(vStone*vec3(18.0,29.0,25.0)+seed*17.0).rgb;
+  float striae = sin(across*49.0+grain.g*8.0+t*4.0);
+  n = normalize(n + (grain-0.5)*0.24 + (pores-0.5)*0.19 + vec3(0.0,striae*0.038,0.0));
+  float keel = exp(-abs(across)*8.0);
+  float ochre = smoothstep(0.53,0.78,grain.r*0.54+seed*0.32+pores.b*0.27+keel*0.19);
+  vec3 shell = mix(vec3(0.018,0.033,0.032),vec3(0.30,0.194,0.035),ochre);
+  shell += vec3(0.29,0.17,0.031)*smoothstep(0.67,1.0,t);
+  shell *= (0.58+grain.b*0.56+pores.g*0.31+0.06*striae);
+  float pits = smoothstep(0.44,0.64,pores.r*0.68+grain.g*0.32);
+  shell *= 0.37+0.94*pits;
+  float highlight = pow(sat(dot(n,normalize(v+key))),19.0);
+  vec3 c = shell*(0.14+1.18*sat(dot(n,key))) + vec3(0.54,0.51,0.38)*highlight*(0.36+grain.r);
+  c += vec3(0.043,0.075,0.092)*sat(dot(n,normalize(vec3(0.6,-0.6,0.1))));
+  float edge = pow(1.0-sat(dot(n,v)),3.0);
+  c += vec3(0.65,0.48,0.17)*(0.08+0.92*keel)*smoothstep(0.28,0.91,t)*pits;
+  c += vec3(0.23,0.26,0.24)*edge*(0.25+pores.r);
+  c *= smoothstep(0.0,0.36,t)*(0.36+0.64*smoothstep(0.0,0.63,1.0-abs(across)));
+  gl_FragColor = finite(vec4(c,1.0));
 }
 `

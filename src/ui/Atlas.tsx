@@ -1,17 +1,18 @@
 import { useEffect, useRef } from 'react'
 import { set, useStore } from '../core/store.ts'
-import { planets } from '../universe/catalog.ts'
+import { planets, shadows } from '../universe/catalog.ts'
 import { travelTo } from './Scroller.tsx'
 import { text } from './text.ts'
 
 /** The planets by name, and a caption for the one in focus. */
 export function Atlas() {
-  const { chapter, planet, hover, lang } = useStore()
+  const { chapter, planet, hover, lang, snake } = useStore()
   const t = text[lang]
   const tag = useRef<HTMLDivElement>(null)
   const inside = chapter === 'universe' || chapter === 'core'
-  const current = planets.find((p) => p.id === planet)
-  const pointed = planets.find((p) => p.id === hover)
+  const worlds = snake ? shadows : planets
+  const current = worlds.find((p) => p.id === planet)
+  const pointed = worlds.find((p) => p.id === hover)
   useEffect(() => {
     const move = (e: PointerEvent) => {
       if (tag.current) tag.current.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`
@@ -36,7 +37,7 @@ export function Atlas() {
           )}
         </div>
         <ul>
-          {planets.map((p) => (
+          {worlds.map((p) => (
             <li key={p.id}>
               <button aria-pressed={planet === p.id} onPointerEnter={() => set({ hover: p.id })} onPointerLeave={() => set({ hover: null })}
                 onClick={() => set({ planet: planet === p.id ? null : p.id })}>

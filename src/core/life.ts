@@ -10,20 +10,26 @@ export class Blinker {
   private shut = 0
   private again = false
   private random: () => number
-  constructor(seed = 3) {
+  private readonly rare: boolean
+  constructor(seed = 3, rare = false) {
+    this.rare = rare
     this.random = mulberry(seed)
-    this.next = 2.4 + this.random() * 2
+    this.next = rare ? this.rest() : 2.4 + this.random() * 2
+  }
+  private rest() {
+    return this.rare ? 40 + this.random() * 35 : 2.8 + this.random() * 4.4
   }
   now() {
     if (this.phase < 0) this.phase = 0
   }
-  step(dt: number, allowed: boolean) {
+  step(dt: number, allowed: boolean, speed = 1) {
     if (this.phase < 0) {
       if (!allowed) return (this.value = 0)
       this.next -= dt
       if (this.next <= 0) this.phase = 0
       return (this.value = 0)
     }
+    dt *= speed
     // A blink takes about as long as a real one: down fast, up a little slower.
     const close = 0.075
     const held = 0.035
@@ -44,8 +50,8 @@ export class Blinker {
       this.shut = 0
       this.value = 0
       this.count++
-      this.again = !this.again && this.random() < 0.16
-      this.next = this.again ? 0.09 : 2.8 + this.random() * 4.4
+      this.again = !this.rare && !this.again && this.random() < 0.16
+      this.next = this.again ? 0.09 : this.rest()
     }
     return this.value
   }
@@ -85,6 +91,69 @@ export class Gaze {
     const pitch = clamp(-reach(y) * maxPitch + this.jump.y, -maxPitch, maxPitch) * freedom
     this.look.yaw = this.yaw.step(yaw, 11, dt)
     this.look.pitch = this.pitch.step(pitch, 11, dt)
+    return this.look
+  }
+}
+
+/** The inner lid has its own clock. A startle only triggers the outer lid. */
+export class Membrane {
+  private time: number
+  private random: () => number
+  constructor(random = Math.random) {
+    this.random = random
+    this.time = -7 - random() * 4
+  }
+  step(dt: number, active: boolean) {
+    if (!active) {
+      if (this.time >= 0) this.time = -7 - this.random() * 4
+      return 0
+    }
+    this.time += dt
+    if (this.time <= 0) return 0
+    if (this.time >= 5.2) {
+      this.time = -18 - this.random() * 12
+      return 0
+    }
+    return smoothstep(0, 2.15, this.time) * (1 - smoothstep(2.55, 5.2, this.time))
+  }
+}
+
+/** Snap away from the current gaze, hold the target, then resume tracking. */
+export class Hunt {
+  private time: number
+  private hold = 0
+  private random: () => number
+  private target = { yaw: 0, pitch: 0 }
+  private look = { yaw: 0, pitch: 0 }
+  weight = 0
+  constructor(random = Math.random) {
+    this.random = random
+    this.time = -1.8 - random() * 1.6
+  }
+  step(dt: number, base: Look, active: boolean, freedom: number) {
+    if (!active || freedom <= 0) {
+      if (this.time >= 0) this.time = -2 - this.random() * 3
+      this.weight = 0
+      return base
+    }
+    const before = this.time
+    this.time += dt
+    if (this.time < 0) return base
+    if (before < 0) {
+      const a = this.random() * Math.PI * 2
+      let x = Math.cos(a), y = Math.sin(a)
+      if (Math.hypot(x - base.yaw / maxYaw, y - base.pitch / maxPitch) < 0.8) {
+        x = -x
+        y = -y
+      }
+      this.target.yaw = x * maxYaw * 0.97
+      this.target.pitch = y * maxPitch * 0.92
+      this.hold = 1.25 + this.random() * 1.6
+    }
+    this.weight = smoothstep(0, 0.11, this.time) * (1 - smoothstep(this.hold, this.hold + 0.4, this.time)) * freedom
+    this.look.yaw = base.yaw * (1 - this.weight) + this.target.yaw * this.weight
+    this.look.pitch = base.pitch * (1 - this.weight) + this.target.pitch * this.weight
+    if (this.time >= this.hold + 0.4) this.time = -3 - this.random() * 4
     return this.look
   }
 }

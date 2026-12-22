@@ -11,7 +11,7 @@ void main() {
   float d = position.z; // distance behind the iris
   vAngle = position.x;
   float a = position.x * TAU;
-  float r = uPupil * 1.18 + 0.12 * pow(d, 0.8) + 0.018 * d * d;
+  float r = throatRadius(a, d);
   r *= 1.0 + uLoud * 0.03 * sin(d * 5.0 - uTime * 12.0);
   vec3 p = vec3(cos(a) * r, sin(a) * r, IRIS_Z - 0.004 - d);
   vDepth = d;
@@ -28,7 +28,7 @@ varying vec3 vWorld;
 varying float vDepth;
 varying float vAngle;
 void main() {
-  float run = uTime * 0.03 + uFlow * 0.10;
+  float run = (uTime * 0.03 + uFlow * 0.10) * (1.0 - 2.0 * uSnake);
   float depth = log(1.0 + vDepth * 1.6);
   vec4 a = texture2D(uDetail, vec2(vAngle * 2.0, depth * 0.34 - run * 0.4));
   vec4 b = texture2D(uDetail, vec2(vAngle * 5.0 + 0.3, depth * 0.7 - run));
@@ -53,7 +53,15 @@ void main() {
   float rest = exp(-vDepth * 3.6) * 0.20 * (0.15 + fibre);
   float light = mix(rest, (0.30 + 0.70 * smoothstep(0.35, 0.75, m.r + 0.12)) * exp(-vDepth * 0.13), uTunnel * uTunnel);
   c *= light;
+  if (uSnake > 0.5) {
+    float ribs = pow(0.5 + 0.5*cos(depth*42.0 + 8.0*m.r + 4.0*sin(angle*6.0) - run*7.0), 5.0);
+    float wave = 0.5 + 0.5*cos(depth*14.0 + uTime*10.0 + 3.0*angle);
+    ribs += uSurge * 2.4 * pow(wave, 8.0);
+    c = (vec3(0.28,0.015,0.012) * (0.18 + fibre) + vec3(1.4,0.46,0.03) * ribs * (net + 0.17)) * light;
+  }
   c += uGoldLight * uSnap * 0.25 * exp(-vDepth * 4.0) * (0.3 + net) + uGoldLight * uPunch * 0.08 * exp(-vDepth * 2.5);
+  // The unlit slit absorbs light until the viewer crosses into the passage.
+  c *= mix(1.0, smoothstep(0.0,0.65,uTunnel), uSnake);
   // The far end thins out until the walls are space itself.
   float wall = 1.0 - smoothstep(2.0, 12.5, vDepth + (m.r - 0.45) * 7.0);
   gl_FragColor = finite(vec4(c, wall));
@@ -72,7 +80,7 @@ varying float vAlpha;
 void main() {
   float h = aMote.w;
   float t = sat((uDissolve * 1.45 - aMote.z * 0.62) / 0.75);
-  float r0 = mix(uPupil, 0.98, aMote.y);
+  float r0 = mix(aperture(aMote.x), 0.98, aMote.y);
   float lift = smoothstep(0.0, 0.45, t);
   float pull = smoothstep(0.35, 1.0, t);
   float a = aMote.x + lift * 0.35 + pull * (1.4 + h) + uTime * 0.03 * lift;
@@ -80,6 +88,9 @@ void main() {
   float z = IRIS_Z + lift * (0.10 + 0.55 * h * h) * (1.0 - pull);
   // Then the pupil draws them in, and they become the first stars.
   float d = pull * (0.3 + 16.0 * h * h);
+  float stream = fract(h - uTime * 0.38);
+  d = mix(d, 0.18 + 16.0 * stream * stream, uSurge * pull);
+  a += uSurge * (d * 0.83 + 1.6 * sin(uTime * 2.0 + h));
   z -= d;
   float throat = uPupil * 0.92 + 0.10 * pow(d, 0.8) + 0.018 * d * d;
   float r = mix(r0 * (1.0 + 0.12 * lift), throat * (0.55 + 0.45 * fract(h * 13.0)), pull);
@@ -91,7 +102,7 @@ void main() {
   vColor = texture2D(uIris, 0.5 + dir * mix(REST_PUPIL, 1.0, aMote.y) * 0.476).rgb;
   vColor = vColor * 2.4 + mix(uGoldLight, vec3(0.2, 0.8, 1.0), step(0.5, fract(h * 5.0))) * 0.20;
   vColor *= 1.0 + uLevel * 0.8 + uLoud * 1.5 + uSnap * 1.5;
-  vColor += w.rgb * 0.8;
+  vColor += w.rgb * 0.8 + uSurge * vec3(1.3,0.25,0.025);
   vec4 mv = viewMatrix * vec4(p, 1.0);
   float near = -mv.z;
   vAlpha = lift * smoothstep(0.03, 0.25, near) * (0.35 + 0.65 * fract(h * 9.0)) * exp(-d * 0.045);
@@ -130,7 +141,7 @@ void main() {
   float tw = 0.5 + 0.5 * sin(uTime * (0.5 + h * 2.0) + h * 70.0);
   vColor = mix(vec3(0.30, 0.75, 1.0), mix(vec3(1.0, 0.65, 0.3), vec3(0.85, 0.4, 1.0), step(0.75, fract(h * 3.0))), step(0.5, fract(h * 11.0)));
   float wake = 0.05 + 0.40 * uLevel + 0.7 * uCharge + 1.6 * uPunch + 0.5 * uSnap;
-  vAlpha = tw * wake * exp(-d * 0.35) * smoothstep(0.02, 0.3, -mv.z) * (1.0 - uDissolve * 0.6);
+  vAlpha = mix(1.0, uTunnel, uSnake) * tw * wake * exp(-d * 0.35) * smoothstep(0.02, 0.3, -mv.z) * (1.0 - uDissolve * 0.6);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = clamp(uPixel * (0.004 + 0.010 * h * h) / -mv.z, 1.5, 24.0);
 }

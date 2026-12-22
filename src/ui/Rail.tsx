@@ -8,8 +8,11 @@ import { text } from './text.ts'
 const chapters = Object.keys(stops) as Chapter[]
 /** Where the visitor is on the way in. Each mark can be travelled to. */
 export function Rail() {
-  const { chapter, lang } = useStore()
+  const { chapter, lang, snake } = useStore()
   const t = text[lang]
+  const labels = snake ? { ...t.chapters, ...(lang === 'tr'
+    ? { iris: 'Zehir', passage: 'Eşik', universe: 'Bilinç dışı', core: 'Uykusuz göz' }
+    : { iris: 'Venom', passage: 'Threshold', universe: 'Unconscious', core: 'Sleepless eye' }) } : t.chapters
   const fill = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     let frame = 0
@@ -28,7 +31,7 @@ export function Rail() {
       <span className="line"><span ref={fill} /></span>
       {chapters.map((id) => (
         <button key={id} style={{ top: `${stops[id] * 100}%` }} aria-current={chapter === id ? 'step' : undefined} onClick={() => travelTo(stops[id])}>
-          <span>{t.chapters[id]}</span>
+          <span>{labels[id]}</span>
         </button>
       ))}
     </nav>

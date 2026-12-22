@@ -42,3 +42,16 @@ export const planets: readonly Planet[] = [
   },
 ]
 export { blackHole }
+
+// Same orbital anchors, different identities beyond the slit.
+const dreams: Record<PlanetId, [string, string, string, string]> = {
+  ember: ['Kül', 'Ash', 'Her ses, ateşten bir parça daha alıyor.', 'Each sound steals another piece of the fire.'],
+  viridian: ['Kuyu', 'Well', 'Karanlığa bak. İlk kim göz kırpacak?', 'Look into the dark. Who will blink first?'],
+  amethyst: ['Düğüm', 'Knot', 'Zaman burada tersine sarılıyor.', 'Time winds backwards here.'],
+  mirror: ['Gölge', 'Shadow', 'Yansıman sen gelmeden burada uyuyordu.', 'Your reflection was asleep here before you arrived.'],
+  echo: ['Sükût', 'Hush', 'Sustuğunda göz yeniden açılıyor.', 'When you fall silent, the eye opens again.'],
+}
+export const shadows = planets.map(({ id }) => {
+  const [tr, en, trNote, enNote] = dreams[id]
+  return { id, name: { tr, en }, note: { tr: trNote, en: enNote } }
+})
